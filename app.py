@@ -553,10 +553,22 @@ def _make_session_token() -> str:
 
 
 def _current_user(request):
+    """Regular user session only (cookie "session"). Never returns the admin-panel session."""
     token = request.cookies.get("session")
     if not token or token not in _sessions:
         return None
     return _sessions[token]
+
+
+def _current_admin(request):
+    """Admin session: the separate admin-panel cookie, or a user session whose account is an admin."""
+    token = request.cookies.get("admin_session")
+    if token and token in _sessions and _sessions[token].get("is_admin"):
+        return _sessions[token]
+    s = _current_user(request)
+    if s and s.get("is_admin"):
+        return s
+    return None
 
 
 # ==================== TEAMS STORAGE ====================
@@ -2742,11 +2754,13 @@ async def api_login(request):
 
 
 async def api_logout(request):
-    tok = request.cookies.get("session")
-    if tok and tok in _sessions:
-        del _sessions[tok]
+    for name in ("session", "admin_session"):
+        tok = request.cookies.get(name)
+        if tok and tok in _sessions:
+            del _sessions[tok]
     resp = aiohttp.web.json_response({"ok": True})
     resp.del_cookie("session")
+    resp.del_cookie("admin_session")
     return resp
 
 
@@ -2763,6 +2777,13 @@ async def api_me(request):
         "credits": user_rec.get("credits", 0),
         "guilds": user_rec.get("guilds", []),
     })
+
+
+async def api_admin_me(request):
+    s = _current_admin(request)
+    if not s:
+        return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"})
+    return aiohttp.web.json_response({"ok": True, "is_admin": True, "username": s.get("username")})
 
 
 async def api_redeem(request):
@@ -2825,7 +2846,7 @@ async def api_user_deposits(request):
 
 
 async def api_admin_shop(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     shop = load_shop()
@@ -2843,14 +2864,14 @@ async def api_admin_shop(request):
 
 
 async def api_admin_deposits(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     return aiohttp.web.json_response({"ok": True, "deposits": load_deposits()[::-1]})
 
 
 async def api_admin_deposit_action(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3650,14 +3671,14 @@ async def api_admin_login(request):
         token = _make_session_token()
         _sessions[token] = {"username": "__admin__", "is_admin": True, "created": time.time()}
         resp = aiohttp.web.json_response({"ok": True})
-        resp.set_cookie("session", token, max_age=86400, httponly=True, samesite="Lax")
+        resp.set_cookie("admin_session", token, max_age=86400, httponly=True, samesite="Lax")
         return resp
     except Exception as e:
         return aiohttp.web.json_response({"ok": False, "error": str(e)})
 
 
 async def api_admin_create_coupon(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3675,7 +3696,7 @@ async def api_admin_create_coupon(request):
 
 
 async def api_admin_coupons(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     out = [{"code": k, **v} for k, v in load_coupons().items()]
@@ -3684,7 +3705,7 @@ async def api_admin_coupons(request):
 
 
 async def api_admin_users(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     out = [
@@ -3696,7 +3717,7 @@ async def api_admin_users(request):
 
 
 async def api_admin_add_credits(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3711,14 +3732,14 @@ async def api_admin_add_credits(request):
 
 
 async def api_admin_notices(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     return aiohttp.web.json_response({"ok": True, "notices": load_notices()})
 
 
 async def api_admin_notice_create(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3733,7 +3754,7 @@ async def api_admin_notice_create(request):
 
 
 async def api_admin_notice_dismiss(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3743,7 +3764,7 @@ async def api_admin_notice_dismiss(request):
 
 
 async def api_admin_stats(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     users = load_users()
@@ -3774,7 +3795,7 @@ async def api_admin_stats(request):
 
 
 async def api_admin_coupon_delete(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3796,7 +3817,7 @@ async def api_admin_coupon_delete(request):
 
 
 async def api_admin_user_action(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3839,7 +3860,7 @@ async def api_admin_user_action(request):
 
 
 async def api_admin_squads(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     res = await api_teams(request)
@@ -3847,7 +3868,7 @@ async def api_admin_squads(request):
 
 
 async def api_admin_settings(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     if request.method == "POST":
@@ -3876,7 +3897,7 @@ async def api_admin_settings(request):
 
 
 async def api_admin_bulk_action(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     body = await request.json()
@@ -3903,7 +3924,7 @@ async def api_admin_bulk_action(request):
 
 
 async def api_admin_logs(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     logs = list(bot_state.logs[-150:])
@@ -3911,7 +3932,7 @@ async def api_admin_logs(request):
 
 
 async def api_admin_history(request):
-    s = _current_user(request)
+    s = _current_admin(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     users = load_users()
@@ -3971,6 +3992,7 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/auth/login", api_login)
     app.router.add_post("/api/auth/logout", api_logout)
     app.router.add_get("/api/auth/me", api_me)
+    app.router.add_get("/api/admin/me", api_admin_me)
     app.router.add_post("/api/user/redeem", api_redeem)
     app.router.add_post("/api/user/start_guild", api_start_guild)
     app.router.add_get("/api/shop", api_shop)
@@ -4009,7 +4031,7 @@ def create_web_app() -> aiohttp.web.Application:
 
 async def main():
     print_colored("========================================================", Colors.MAGENTA)
-    print_colored("          J X E   B R   R A N K   G L O R Y             ", Colors.MAGENTA)
+    print_colored("          K A J O L   G L O R Y             ", Colors.MAGENTA)
     print_colored("        Modern Web System - Free Fire Automation        ", Colors.CYAN)
     print_colored("========================================================", Colors.MAGENTA)
 
