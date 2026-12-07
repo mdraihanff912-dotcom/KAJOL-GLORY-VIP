@@ -571,6 +571,23 @@ def _current_admin(request):
     return None
 
 
+
+# ==================== GUEST NICKNAME ====================
+# Base nickname for generated guest accounts. Each account gets this string with
+# GUEST_RANDOM_DIGITS random superscript digits inserted at random positions inside it.
+GUEST_NAME_PREFIX = "KAJOL"
+GUEST_NAME_DIGITS = "\u2078\u2076\u2074\u2079\u2074\u2076\u2074\u00b2\u2075\u2077\u2078\u2077\u2079\u2075\u00b2\u2076\u2070\u2075"  # 864946425787952605
+GUEST_RANDOM_DIGITS = 5
+_SUPERSCRIPT = "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"  # 0-9
+
+
+def make_guest_prefix() -> str:
+    """KAJOL + the superscript digit string with 5 random superscript digits mixed in."""
+    chars = list(GUEST_NAME_DIGITS)
+    for _ in range(GUEST_RANDOM_DIGITS):
+        chars.insert(random.randint(0, len(chars)), random.choice(_SUPERSCRIPT))
+    return GUEST_NAME_PREFIX + "".join(chars)
+
 # ==================== TEAMS STORAGE ====================
 def _next_unique_group_id(clan_id: str) -> str:
     base = str(clan_id).strip()
@@ -2255,16 +2272,22 @@ async def create_four_accounts(region: str, clan_id: str, count: int = 4, passwo
         loop = asyncio.get_running_loop()
 
         # Generate accounts via AccountGenerator in executor (Active mode: Level 2, 48 EXP)
-        accounts = await loop.run_in_executor(
-            None,
-            lambda: AccountGenerator.generate_batch(
-                count=count,
-                region=region,
-                prefix="KAJOL",
-                active_mode=True,
-                callback=_prog
+        def _gen_one():
+            # Each account gets its own nickname prefix (random digits mixed in).
+            # If the game rejects the long name, fall back to the plain prefix so creation never breaks.
+            got = AccountGenerator.generate_batch(
+                count=1, region=region, prefix=make_guest_prefix(), active_mode=True, callback=_prog
             )
+            if not got:
+                got = AccountGenerator.generate_batch(
+                    count=1, region=region, prefix=GUEST_NAME_PREFIX, active_mode=True, callback=_prog
+                )
+            return got or []
+
+        batches = await asyncio.gather(
+            *[loop.run_in_executor(None, _gen_one) for _ in range(count)]
         )
+        accounts = [a for b in batches for a in b]
 
         if not accounts:
             _prog("[ERR] Account generation failed. Please try again.")
