@@ -14,7 +14,7 @@
       p.y-=p.v;p.x+=p.d+Math.sin(t/900+p.p)*.35*dpr;
       if(p.y<-10){P[i]=mk(false);continue}
       var al=p.a*Math.min(1,p.y/(h*.35)),g=x.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*4);
-      g.addColorStop(0,"rgba(255,120,80,"+al+")");g.addColorStop(.4,"rgba(255,42,69,"+al*.55+")");g.addColorStop(1,"rgba(255,42,69,0)");
+      g.addColorStop(0,"rgba(255,90,100,"+al*.8+")");g.addColorStop(.4,"rgba(255,42,69,"+al*.55+")");g.addColorStop(1,"rgba(255,42,69,0)");
       x.fillStyle=g;x.beginPath();x.arc(p.x,p.y,p.r*4,0,6.283);x.fill()}
     if(!document.hidden)requestAnimationFrame(tick);else setTimeout(function(){requestAnimationFrame(tick)},500)}
   requestAnimationFrame(tick);
